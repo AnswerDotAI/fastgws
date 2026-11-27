@@ -1,3 +1,8 @@
+"""OAuth, service account, and bearer-token credential helpers for fastgws.
+
+Docs: https://answerdotai.github.io/fastgws/auth.html.md
+"""
+
 from fastcore.utils import *
 from fastcore.xdg import xdg_config_home
 from google.auth.transport.requests import Request
