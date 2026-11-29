@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.13
+
+### New Features
+
+- Add fastgws.billing, quota_project support, cached discovery, and readable GWSObject repr ([#23](https://github.com/AnswerDotAI/fastgws/pull/23)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.12
 
 ### New Features
