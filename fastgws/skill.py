@@ -11,12 +11,17 @@ notation: /why
 
 ### Calls
 
-- `gmail = GWSApi('gmail', creds=creds)`; a resource group's ops: `doc(gmail.users.messages)`; an op's params, with Google's notes (`user_id='me'`, `q` syntax, `fields`): `doc(gmail.users.messages.list)`    /top-level client shows less
-- other auth (`token`, `api_key`), API version: `doc(GWSApi)`
+- `gmail = GWSApi('gmail', creds=creds)`; `doc(gmail)` lists resource groups, `gmail.full_docs()` lists all ops; group ops: `doc(gmail.users.messages)`; op params with Google's notes (`user_id='me'`, `q`, `fields`): `doc(gmail.users.messages.list)`
+- other auth (`token`, `api_key`), `quota_project=` (`X-Goog-User-Project`), API version: `doc(GWSApi)`
 - responses: `GWSObject`, nested dicts too; transient failures (rate-limit 403s, 429s, 5xx, network errors): retried
 - list op: `op.pages()`; many calls of one op: `op.batch(calls)`; `doc()` each
 - Drive content: `drive.files.upload` for `files.create`, `<name>_media` for the rest (e.g. `drive.files.update_media`); resumable protocol, but whole content sent from memory in one request: memory caps upload size
-- discovery: `fastgws.apis()` and `fastgws.services()` list Google discovery APIs; `fastgws.<Service>` (e.g. `fastgws.Gmail`, `fastgws.Drive`) dynamically subclasses `GWSApi` via `__getattr__`
+- discovery: `fastgws.apis()` returns raw discovery metadata dicts; `fastgws.services()` returns service names; `fastgws.<Service>` (e.g. `fastgws.Gmail`, `fastgws.Drive`) dynamically subclasses `GWSApi`
+
+### GCP billing, BigQuery, Monitoring
+
+- `Billing(account_id, creds, quota_project=, export_project=)`: `projects()`, `list_budgets()`, `export_tables()`, `ensure_export_dataset()` (write; returns `export_url` for the manual Console toggle), `query()`, `spend()`; `doc(Billing)`
+- `bq_query(bq, project, sql, ...)`: Standard SQL with polling, pagination, typed `GWSObject` rows; `query_timeseries(mon, project, metric_type, start, ...)`: paginated Monitoring series with safe empty `labels`
 
 ### Google conventions the op docs lack
 
@@ -34,7 +39,10 @@ from pyskills.core import allow
 from fastgws.auth import oauth_creds, logout, svc_acct_creds
 from fastgws.core import GWSApi, GWSObject, GWSOpFunc
 from fastgws.admin import WorkspaceAdmin
+from fastgws.billing import Billing, bq_query, query_timeseries
 
-__all__ = ['GWSApi', 'GWSObject', 'oauth_creds', 'logout', 'svc_acct_creds', 'WorkspaceAdmin']
+__all__ = ['GWSApi', 'GWSObject', 'oauth_creds', 'logout', 'svc_acct_creds', 'WorkspaceAdmin',
+           'Billing', 'bq_query', 'query_timeseries']
 
-allow(GWSApi.__init__, svc_acct_creds, {GWSOpFunc: ['__call__', 'batch', 'pages']})
+allow(GWSApi.__init__, svc_acct_creds, bq_query, query_timeseries, {GWSOpFunc: ['__call__', 'batch', 'pages']},
+    {Billing: ['__init__', 'projects', 'list_budgets', 'export_url', 'export_tables', 'query', 'spend']})
