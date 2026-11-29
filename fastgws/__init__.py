@@ -12,7 +12,7 @@ from .admin import *
 from .addons import *
 from .billing import *
 
-__version__ = "0.2.13"
+__version__ = "0.2.14"
 
 def __getattr__(name):
     service = name.lower()
