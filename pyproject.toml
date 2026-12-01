@@ -22,22 +22,26 @@ dependencies = ['fastcore>=2.1.16', 'fastspec>=0.2.12', 'fasttransport>=0.0.2', 
 Repository = "https://github.com/answerdotai/fastgws"
 Documentation = "https://answerdotai.github.io/fastgws/"
 
-[project.entry-points.nbdev]
-fastgws = "fastgws._modidx:d"
-
 [tool.setuptools.dynamic]
 version = {attr = "fastgws.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["fastgws"]
 
-[tool.nbdev]
-to_meta = ["export"]
-allowed_metadata_keys = ['solveit']
-allowed_cell_metadata_keys = ['solveit_ai']
-
+[tool.fastship]
+to-meta = ["export"]
+allowed-metadata-keys = ['solveit']
+allowed-cell-metadata-keys = ['solveit_ai']
+math = "dollars"
+title = "fastgws"
+site-url = "https://answerdotai.github.io/fastgws"
+open-graph = true
+twitter-card = true
+toc = true
 [project.entry-points.pyskills]
 "fastgws.skill" = "fastgws.skill"
 
+[project.entry-points.fastship]
+fastgws = "fastgws._modidx:d"
 [tool.chkstyle]
 skip_paths = ["_modidx.py", "_proc"]
