@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.14
+
+### New Features
+
+- Replace PySkill with agent guidance module; update package description and docs ([#25](https://github.com/AnswerDotAI/fastgws/issues/25))
+
+
 ## 0.2.13
 
 ### New Features
