@@ -100,4 +100,4 @@ d = { 'settings': { 'branch': 'main',
                               'fastgws.core.GWSApi.from_discovery_url': ('core.html#gwsapi.from_discovery_url', 'fastgws/core.py'),
                               'fastgws.core.GWSOpFunc.pages': ('core.html#gwsopfunc.pages', 'fastgws/core.py')}}}
 
-docs = {'Docs': ['fastgws.core', 'fastgws.admin', 'fastgws.addons', 'fastgws.auth', 'fastgws.billing']}
+docs = {'Docs': ['fastgws.guidance', 'fastgws.core', 'fastgws.admin', 'fastgws.addons', 'fastgws.auth', 'fastgws.billing']}

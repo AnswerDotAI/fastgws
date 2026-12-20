@@ -1,10 +1,6 @@
-"""Modules:
+"""Python client for Google Workspace and Google APIs built from discovery docs
 
-- `fastgws.addons`: Google Workspace Add-ons deployment and test-installation lifecycle.
-- `fastgws.admin`: Workspace user and license administration through Google APIs.
-- `fastgws.auth`: OAuth, service account, and bearer-token credential helpers for fastgws.
-- `fastgws.billing`: Google Cloud billing, BigQuery query, and Cloud Monitoring helpers.
-- `fastgws.skill`: Use fastgws to read and work with Google Workspace and Google APIs from Python, including Workspace user administration. Use it when the task needs access to Gmail, Calendar, Drive, Docs, Sheets, Places, or another Google API published through Google's discovery documents."""
+fastgws builds async Python clients for Google APIs from Google's discovery documents. Each service exposes resource groups as attributes, operations as awaitable methods, and responses as lightweight objects. Use it as a foundation library for building domain libraries and pyskills. Agents encountering the package should read `doc(fastgws.guidance)` before calling raw discovery APIs."""
 
 from .auth import *
 from .core import *

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fastgws"
-description = ""
+description = "Python client for Google Workspace and Google APIs built from discovery docs"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -15,7 +15,7 @@ classifiers = [
     "Programming Language :: Python :: 3 :: Only",
 ]
 dependencies = ['fastcore>=2.1.16', 'fastspec>=0.2.12', 'fasttransport>=0.0.2', 'google-auth>=2.30.0',
-                'google-auth-oauthlib>=1.2.0', 'gclientid>=0.1.8', 'httpx2', 'pyskills']
+                'google-auth-oauthlib>=1.2.0', 'gclientid>=0.1.8', 'httpx2']
 version = "0.2.14"
 
 [project.urls]
@@ -35,8 +35,6 @@ site-url = "https://answerdotai.github.io/fastgws"
 open-graph = true
 twitter-card = true
 toc = true
-[project.entry-points.pyskills]
-"fastgws.skill" = "fastgws.skill"
 
 [project.entry-points.fastship]
 fastgws = "fastgws._modidx:d"
