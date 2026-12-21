@@ -5,6 +5,7 @@ notation: /why
 - raw discovery (`GWSApi`, `fastgws.<Service>`): foundation layer for building domain libraries and pyskills; if asked to use it directly, check `list_pyskills()` for a higher-level library first and prompt the user before proceeding    /discovery clients expose every destructive method on an account
 - sandbox: `fastgws` registers no `allow()` entries; direct use requires an unsandboxed session or an outer allowed wrapper
 - building on `fastgws`: wrap `GWSApi` and `fastgws.auth` behind narrow-scope domain operations, separate reads from writes, and call `allow()` on the wrapper's own public surface rather than `GWSOpFunc`
+- helpers (`doc(fastgws.helpers)`): reusable response and query helpers (`iso_utc`, `gmail_headers`, `gmail_body`, `calendar_freebusy`) for domain wrappers and read-only Calendar availability checks
 
 ## Direct-use carve-outs
 
