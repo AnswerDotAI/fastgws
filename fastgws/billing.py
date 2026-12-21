@@ -10,12 +10,13 @@ Docs: https://answerdotai.github.io/fastgws/billing.md"""
 __all__ = ['bq_query', 'query_timeseries', 'Billing']
 
 # %% #b5aa25de
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from functools import cached_property
 
 from fastcore.meta import delegates
 from fastcore.utils import *
 from .core import GWSApi, GWSObject
+from .helpers import iso_utc
 from fasttransport.errors import APIError
 from gclientid.projects import enable_apis
 
@@ -73,14 +74,6 @@ async def bq_query(
     return rows
 
 # %% #44ee6d65
-def _iso_utc(t):
-    if isinstance(t, str): return f'{t}T00:00:00Z' if len(t) == 10 and t[4] == '-' and t[7] == '-' else t
-    if isinstance(t, datetime):
-        t = t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t.astimezone(timezone.utc)
-        return t.isoformat().replace('+00:00', 'Z')
-    if isinstance(t, date): return f'{t.isoformat()}T00:00:00Z'
-    raise TypeError(f'Expected ISO str, date, or datetime, got {type(t).__name__}')
-
 def _ts_val(v):
     if 'int64Value' in v: return int(v['int64Value'])
     if 'doubleValue' in v: return float(v['doubleValue'])
@@ -119,8 +112,8 @@ async def query_timeseries(
     name = project if str(project).startswith('projects/') else f'projects/{project}'
     flt = f'metric.type="{metric_type}"'
     if filter: flt = f'{flt} AND ({filter})'
-    kw = dict(name=name, filter=flt, interval_start_time=_iso_utc(start),
-        interval_end_time=_iso_utc(end or datetime.now(timezone.utc)))
+    kw = dict(name=name, filter=flt, interval_start_time=iso_utc(start),
+        interval_end_time=iso_utc(end or datetime.now(timezone.utc)))
     if aligner: kw['aggregation_per_series_aligner'] = aligner
     if period: kw['aggregation_alignment_period'] = period
     if reducer: kw['aggregation_cross_series_reducer'] = reducer
@@ -145,7 +138,7 @@ def _spend_sql(table, *, group_by, month=None, start=None, end=None):
         for name,op,bound in (('start','>=',start), ('end','<',end)):
             if bound is None: continue
             where.append(f'usage_start_time {op} TIMESTAMP(@{name})')
-            params[name] = _iso_utc(bound)
+            params[name] = iso_utc(bound)
     sel = [f'{_SPEND_DIMS[d]} AS {d}' for d in dims] + _SPEND_AGGS
     sql = f"SELECT {', '.join(sel)} FROM `{table}` WHERE {' AND '.join(where)}"
     if dims: sql += f" GROUP BY {', '.join(dims)}"
