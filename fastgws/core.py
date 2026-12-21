@@ -140,13 +140,25 @@ def action(self:_Retries, err, attempt, can_refresh):
 class GWSTransport(AsyncTransport):
     def __init__(self, *args, gcls=None, creds=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.gcls,self.creds = gcls or {},creds
+        self.gcls = gcls or {}
+        self.creds = None if 'Authorization' in httpx2.Headers(self.base_headers) else creds
 
     async def _refresh(self): self.creds = await refresh_creds(self.creds)
 
     def _request_headers(self, headers=None, *, files=None):
-        if self.creds: self.base_headers |= auth_headers(self.creds)
-        return super()._request_headers(headers, files=files)
+        h = super()._request_headers(headers, files=files)
+        if self.creds: h.setdefault('Authorization', f'Bearer {self.creds.token}')
+        return h
+
+    async def _authorize(self, headers):
+        if not self.creds or 'Authorization' in httpx2.Headers(headers): return False
+        if not self.creds.valid: await self._refresh()
+        return True
+
+    @delegates(AsyncTransport.stream)
+    async def stream(self, *args, **kwargs):
+        await self._authorize(kwargs.get('headers'))
+        async for event in super().stream(*args, **kwargs): yield event
 
 # %% #b9ee6256
 @patch
@@ -162,12 +174,12 @@ async def request(
     policy = _Retries(n_retries, base, max_backoff, max_wait)
     refreshed = False
     for attempt in range(n_retries):
+        can_refresh = await self._authorize(kwargs.get('headers'))
         try:
-            if self.creds and not self.creds.valid: await self._refresh()
             res = await super(GWSTransport, self).request(*args, raw=raw, **kwargs)
             return res if raw else g2obj(res, self.gcls)
         except (httpx2.HTTPStatusError, httpx2.RequestError) as e:
-            action,delay = policy.action(e.api_error(), attempt, self.creds and not refreshed)
+            action,delay = policy.action(e.api_error(), attempt, can_refresh and not refreshed)
             if action == 'stop': raise
             if action == 'refresh':
                 refreshed = True
@@ -313,12 +325,12 @@ async def batch(
 
 # %% #6e181426
 def _api_headers(creds, token, api_key, headers, quota_project):
-    hdrs = headers or {}
-    if creds or token: hdrs = {**auth_headers(creds, token), **hdrs}
+    hdrs = httpx2.Headers(auth_headers(token_=token) if token else {})
     if api_key is None and not (creds or token): api_key = os.getenv('GOOGLE_API_KEY', os.getenv('GWS_API_KEY'))
-    if api_key: hdrs = {'X-Goog-Api-Key': api_key, **hdrs}
+    if api_key: hdrs['X-Goog-Api-Key'] = api_key
     quota_project = quota_project or getattr(creds, 'quota_project_id', None)
-    if quota_project: hdrs = {'X-Goog-User-Project': quota_project, **hdrs}
+    if quota_project: hdrs['X-Goog-User-Project'] = quota_project
+    hdrs.update(headers)
     return hdrs
 
 # %% #f0ae3d1f
@@ -388,15 +400,12 @@ class GWSApi(OpenAPIClient):
 async def from_discovery_url(cls:GWSApi, url, service=None, version=None, token=None, creds=None,
     api_key=None, headers=None, quota_project=None, timeout=60.0):
     "Create a client from a discovery document fetched from `url`"
-    if creds and not creds.valid: creds = await refresh_creds(creds)
-    hdrs = _api_headers(creds, token, api_key, headers, quota_project=quota_project)
-    async with httpx2.AsyncClient(timeout=timeout) as client:
-        response = await client.get(url, headers=hdrs)
-        response.raise_for_status()
-    doc = response.json()
+    hdrs = _api_headers(creds, token, api_key, headers, quota_project)
+    transport = GWSTransport(timeout=timeout, base_headers=hdrs, creds=creds)
+    doc = (await transport.request('GET', url, raw=True)).json()
     service = service or cls.service or doc.get('name')
     version = version or doc.get('version')
-    return cls(service=service, version=version, token=token, creds=creds,
+    return cls(service=service, version=version, token=token, creds=transport.creds or creds,
         api_key=api_key, headers=headers, timeout=timeout, doc=doc, quota_project=quota_project)
 
 
