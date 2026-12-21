@@ -135,20 +135,18 @@ _SPEND_AGGS = ('ROUND(SUM(cost), 4) AS gross_cost',
     'ROUND(SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0)), 4) AS credits',
     'ROUND(SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0)), 4) AS net_cost')
 
-def _spend_sql(table, *, month=None, start=None, end=None, group_by=('project', 'service')):
+def _spend_sql(table, *, group_by, month=None, start=None, end=None):
     dims = [group_by] if isinstance(group_by, str) else list(group_by or ())
     unknown = [d for d in dims if d not in _SPEND_DIMS]
     if unknown: raise ValueError(f'Unknown group_by dimension(s): {", ".join(unknown)}; choose from {", ".join(_SPEND_DIMS)}')
-    where,params = [],{}
+    if month is None and start is None and end is None: month = datetime.now(timezone.utc).strftime('%Y%m')
     if month is not None: where,params = ['invoice.month = @month'], dict(month=str(month).replace('-', ''))
-    elif start is not None or end is not None:
-        if start is not None:
-            where.append('usage_start_time >= TIMESTAMP(@start)')
-            params['start'] = _iso_utc(start)
-        if end is not None:
-            where.append('usage_start_time < TIMESTAMP(@end)')
-            params['end'] = _iso_utc(end)
-    else: where,params = ['invoice.month = @month'], dict(month=datetime.now(timezone.utc).strftime('%Y%m'))
+    else:
+        where,params = [],{}
+        for name,op,bound in (('start','>=',start), ('end','<',end)):
+            if bound is None: continue
+            where.append(f'usage_start_time {op} TIMESTAMP(@{name})')
+            params[name] = _iso_utc(bound)
     sel = [f'{_SPEND_DIMS[d]} AS {d}' for d in dims] + list(_SPEND_AGGS)
     sql = f"SELECT {', '.join(sel)} FROM `{table}` WHERE {' AND '.join(where)}"
     if dims: sql += f" GROUP BY {', '.join(dims)}"

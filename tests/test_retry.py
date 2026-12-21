@@ -12,7 +12,7 @@ def quota_error(unit='1/min/{project}/{user}', start='1700000000', headers=None)
 
 
 def test_retry_hints_and_limits():
-    def delay(err, **kwargs): return core._retry_delay(err, 0, 0, 64, now=1700000030, **kwargs)
+    def delay(err, max_wait=300): return core._Retries(3, 0, 64, max_wait).delay(err, 0, now=1700000030)
 
     err = quota_error()
     assert core._retryable(err)
@@ -49,7 +49,7 @@ def test_retry_hints_and_limits():
         assert delay(quota_error(unit)) == 0
     err.raw['error']['details'].insert(0, {'@type':'type.googleapis.com/google.rpc.ErrorInfo', 'metadata':{}})
     assert delay(err) == 31
-    assert core._retry_delay(APIError('Unavailable', status_code=503), 2, 1, 64, max_wait=3) is None
+    assert core._Retries(3, 1, 64, max_wait=3).delay(APIError('Unavailable', status_code=503), 2) is None
 
 
 def test_google_error_locations():
@@ -57,6 +57,6 @@ def test_google_error_locations():
                 {'unrelated':{'reason':'rateLimitExceeded'}}, {'error':{'errors':[{'reason':None}]}}]:
         err = APIError('Forbidden', status_code=403, raw=raw)
         assert not core._retryable(err)
-        assert core._retry_delay(err, 0, 0, 64) == 0
+        assert core._Retries(3, 0, 64, 300).delay(err, 0) == 0
     err = APIError('Forbidden', status_code=403, raw={'error':{'errors':[{'reason':'userRateLimitExceeded'}]}})
     assert core._retryable(err)
