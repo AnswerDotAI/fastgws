@@ -7,6 +7,7 @@ from .core import *
 from .admin import *
 from .addons import *
 from .billing import *
+from .helpers import *
 
 
 def __getattr__(name):
