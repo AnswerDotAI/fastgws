@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.16
+
+### Bug Fixes
+
+- Refresh OAuth credentials when a request needs them ([#27](https://github.com/AnswerDotAI/fastgws/pull/27)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.15
 
 ### Bug Fixes
