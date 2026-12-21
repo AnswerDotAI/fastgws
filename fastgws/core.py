@@ -92,17 +92,14 @@ def _retry_after(err, now):
 # %% #052ea42e
 _period_secs = dict(s=1, min=60, h=3600, d=86400)
 
-def _retry_info(err):
-    waits = []
+def _retry_delays(err):
     for info in _error_details(err, 'RetryInfo'):
         value = info.get('retryDelay')
         m = re.fullmatch(r'(\d+(?:\.\d{1,9})?)s', value) if isinstance(value, str) else None
         wait = _number(m[1]) if m else None
-        if wait is not None: waits.append(wait)
-    return max(waits, default=None)
+        if wait is not None: yield wait
 
-def _quota_wait(err, now):
-    waits = []
+def _quota_waits(err, now):
     for info in _error_details(err, 'ErrorInfo'):
         meta = info.get('metadata')
         if not isinstance(meta, dict): continue
@@ -112,25 +109,31 @@ def _quota_wait(err, now):
         start = _number(meta.get('window_start_time'))
         if not period or start is None: continue
         end = _number(start + period * _period_secs[m[2]])
-        if end is not None: waits.append(max(0, end - now) + 1)
-    return max(waits, default=None)
+        if end is not None: yield max(0, end - now) + 1
 
 # %% #15c829f6
-def _retry_delay(err, attempt, base, max_backoff, max_wait=300.0, now=None):
-    now = time.time() if now is None else now
-    delay = _retry_after(err, now)
-    if delay is None: delay = _retry_info(err)
-    if delay is None: delay = _quota_wait(err, now)
-    if delay is None: delay = min(max_backoff, base*2**attempt) + random.uniform(0, base)
-    return delay if delay <= max_wait else None
+class _Retries(AttrDict):
+    def __init__(self, n_retries, base, max_backoff, max_wait):
+        if n_retries < 1: raise ValueError('n_retries must be at least 1')
+        if not math.isfinite(max_wait) or max_wait < 0: raise ValueError('max_wait must be finite and non-negative')
+        store_attr()
+
+    def delay(self, err, attempt, now=None):
+        now = time.time() if now is None else now
+        delay = _retry_after(err, now)
+        if delay is None: delay = max(_retry_delays(err), default=None)
+        if delay is None: delay = max(_quota_waits(err, now), default=None)
+        if delay is None: delay = min(self.max_backoff, self.base*2**attempt) + random.uniform(0, self.base)
+        return delay if delay <= self.max_wait else None
 
 
 # %% #f45206ac
-def _retry_action(err, attempt, n_retries, can_refresh, base=1.0, max_backoff=64.0, max_wait=300.0):
-    if attempt == n_retries-1: return 'stop',None
+@patch
+def action(self:_Retries, err, attempt, can_refresh):
+    if attempt == self.n_retries-1: return 'stop',None
     if err.status_code == 401 and can_refresh: return 'refresh',None
     if not _retryable(err): return 'stop',None
-    delay = _retry_delay(err, attempt, base, max_backoff, max_wait)
+    delay = self.delay(err, attempt)
     return ('stop', None) if delay is None else ('wait', delay)
 
 # %% #ceb0c83c
@@ -138,6 +141,8 @@ class GWSTransport(AsyncTransport):
     def __init__(self, *args, gcls=None, creds=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.gcls,self.creds = gcls or {},creds
+
+    async def _refresh(self): self.creds = await refresh_creds(self.creds)
 
     def _request_headers(self, headers=None, *, files=None):
         if self.creds: self.base_headers |= auth_headers(self.creds)
@@ -154,21 +159,19 @@ async def request(
     max_wait=300.0, # Maximum individual retry wait, in seconds
     **kwargs
 ):
-    if n_retries < 1: raise ValueError('n_retries must be at least 1')
-    if not math.isfinite(max_wait) or max_wait < 0: raise ValueError('max_wait must be finite and non-negative')
+    policy = _Retries(n_retries, base, max_backoff, max_wait)
     refreshed = False
     for attempt in range(n_retries):
         try:
-            if self.creds and not self.creds.valid: await refresh_creds(self.creds)
+            if self.creds and not self.creds.valid: await self._refresh()
             res = await super(GWSTransport, self).request(*args, raw=raw, **kwargs)
             return res if raw else g2obj(res, self.gcls)
         except (httpx2.HTTPStatusError, httpx2.RequestError) as e:
-            can_refresh = self.creds and not refreshed
-            action,delay = _retry_action(e.api_error(), attempt, n_retries, can_refresh, base, max_backoff, max_wait)
+            action,delay = policy.action(e.api_error(), attempt, self.creds and not refreshed)
             if action == 'stop': raise
             if action == 'refresh':
                 refreshed = True
-                await refresh_creds(self.creds)
+                await self._refresh()
             else: await asyncio.sleep(delay)
 
 # %% #1bb4f544
@@ -250,38 +253,34 @@ def _batch_results(self:GWSOpFunc, response, requests):
 
 # %% #275daa1e
 @patch
-async def _batch_once(self:GWSOpFunc, calls, n_retries, base, max_backoff, max_wait):
+async def _batch_once(self:GWSOpFunc, calls, policy):
     boundary = f'fastgws_{uuid4().hex}'
     content,requests = self._batch_content(calls, boundary)
     headers = {'Content-Type':f'multipart/mixed; boundary={boundary}'}
     try:
-        response = await self.client.request('POST', self.batch_url, headers=headers, content=content, raw=True,
-            n_retries=n_retries, base=base, max_backoff=max_backoff, max_wait=max_wait)
+        response = await self.client.request('POST', self.batch_url, headers=headers, content=content, raw=True, **policy)
     except Exception as e: self._raise_with_context(e, endpoint=self.batch_url)
     return self._batch_results(response, requests)
 
 # %% #63a9b287
 @patch
-async def _batch_chunk(self:GWSOpFunc, calls, n_retries, base, max_backoff, max_wait):
-    results,pending,refreshed = [None]*len(calls),dict(enumerate(calls)),False
-    for attempt in range(n_retries):
-        indexes = list(pending)
-        values = await self._batch_once([pending[i] for i in indexes], n_retries, base, max_backoff, max_wait)
-        retry,refresh,waits = {},False,[]
-        for i,value in zip(indexes, values):
-            if not isinstance(value, APIError):
-                results[i] = value
-                continue
-            action,delay = _retry_action(value, attempt, n_retries, self.client.creds and not refreshed, base, max_backoff, max_wait)
-            if action == 'stop': results[i] = value
-            else:
-                retry[i] = pending[i]
-                if action == 'refresh': refresh = True
-                else: waits.append(delay)
+async def _batch_chunk(self:GWSOpFunc, calls, policy):
+    results,pending,refreshed = [None]*len(calls),range(len(calls)),False
+    for attempt in range(policy.n_retries):
+        values = await self._batch_once([calls[i] for i in pending], policy)
+        retry,refresh,waits = [],False,[]
+        for i,value in zip(pending, values):
+            results[i] = value
+            if not isinstance(value, APIError): continue
+            action,delay = policy.action(value, attempt, self.client.creds and not refreshed)
+            if action == 'stop': continue
+            retry.append(i)
+            if action == 'refresh': refresh = True
+            else: waits.append(delay)
         if not retry: break
         if refresh:
             refreshed = True
-            await refresh_creds(self.client.creds)
+            await self.client._refresh()
         if waits: await asyncio.sleep(max(waits))
         pending = retry
     return results
@@ -302,11 +301,10 @@ async def batch(
     "Run dictionaries of arguments for this operation through Google's discovery-advertised HTTP batch endpoint, retrying only the failed parts"
     if not self.batch_url: raise ValueError('This Google service does not advertise a batch endpoint')
     if not 1 <= chunk <= 100: raise ValueError('chunk must be between 1 and 100')
-    if n_retries < 1: raise ValueError('n_retries must be at least 1')
-    if not math.isfinite(max_wait) or max_wait < 0: raise ValueError('max_wait must be finite and non-negative')
+    policy = _Retries(n_retries, base, max_backoff, max_wait)
     calls = list(calls)
     results = []
-    for i in range(0, len(calls), chunk): results.extend(await self._batch_chunk(calls[i:i+chunk], n_retries, base, max_backoff, max_wait))
+    for i in range(0, len(calls), chunk): results.extend(await self._batch_chunk(calls[i:i+chunk], policy))
     if not return_exceptions:
         error = first(x for x in results if isinstance(x, APIError))
         if error: raise error
@@ -314,7 +312,7 @@ async def batch(
 
 
 # %% #6e181426
-def _api_headers(creds=None, token=None, api_key=None, headers=None, quota_project=None):
+def _api_headers(creds, token, api_key, headers, quota_project):
     hdrs = headers or {}
     if creds or token: hdrs = {**auth_headers(creds, token), **hdrs}
     if api_key is None and not (creds or token): api_key = os.getenv('GOOGLE_API_KEY', os.getenv('GWS_API_KEY'))
@@ -390,7 +388,7 @@ class GWSApi(OpenAPIClient):
 async def from_discovery_url(cls:GWSApi, url, service=None, version=None, token=None, creds=None,
     api_key=None, headers=None, quota_project=None, timeout=60.0):
     "Create a client from a discovery document fetched from `url`"
-    if creds and not creds.valid: await refresh_creds(creds)
+    if creds and not creds.valid: creds = await refresh_creds(creds)
     hdrs = _api_headers(creds, token, api_key, headers, quota_project=quota_project)
     async with httpx2.AsyncClient(timeout=timeout) as client:
         response = await client.get(url, headers=hdrs)
