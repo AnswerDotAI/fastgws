@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.17
+
+### New Features
+
+- Set a retry limit per Google API call or page ([#28](https://github.com/AnswerDotAI/fastgws/pull/28)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.16
 
 ### Bug Fixes
