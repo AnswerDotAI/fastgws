@@ -214,6 +214,14 @@ def response_from_bytes(data, request):
 
 # %% #18bfc7d0
 class GWSOpFunc(OpFunc):
+    def _prep(self, args, kwargs):
+        attempts = kwargs.pop('n_retries_', None)
+        stream,url,headers,query,route,kw = super()._prep(args, kwargs)
+        if attempts is not None:
+            if stream or self.media_url: raise TypeError('n_retries_ requires a non-streaming, non-upload request')
+            kw['n_retries'] = attempts
+        return stream,url,headers,query,route,kw
+
     def _raise_with_context(self, exc, *, endpoint=''):
         if isinstance(exc, (httpx2.HTTPStatusError, httpx2.RequestError)):
             err = exc.api_error(endpoint=endpoint)
@@ -387,7 +395,9 @@ class GWSApi(OpenAPIClient):
         batch_url = urljoin(root.rstrip('/')+'/', batch_path) if root and batch_path else None
         transport = GWSTransport(timeout=timeout, base_headers=hdrs, gcls=self.gcls, creds=creds)
         super().__init__(self.spec, transport=transport, defaults=defaults, op_cls=GWSOpFunc)
-        for op in self.ops: op.batch_url = batch_url
+        for op in self.ops:
+            op.batch_url = batch_url
+            if not op.media_url: op.__doc__ += '\n\n`n_retries_` limits attempts, including the first, for ordinary calls and each page. Set 1 to avoid retrying writes.'
 
     def _get_doc(self, service, version=None):
         doc = _discovery_doc(service, version)
@@ -412,7 +422,7 @@ async def from_discovery_url(cls:GWSApi, url, service=None, version=None, token=
 # %% #b931d142
 @patch
 async def pages(self:GWSOpFunc, *args, **kwargs):
-    "Yield every page from a Google list operation, passing each `nextPageToken` on as `page_token`"
+    "Yield every page from a Google list operation, passing each `nextPageToken` on as `page_token`. Set `n_retries_` to limit attempts per page, including the initial request."
     while True:
         page = await self(*args, **kwargs)
         yield page
