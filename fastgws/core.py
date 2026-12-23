@@ -10,11 +10,9 @@ __all__ = ['GWSObject', 'gclasses', 'g2obj', 'GWSTransport', 'request_bytes', 'r
 
 # %% #1a375d85
 from collections.abc import Sized
-from datetime import timezone
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.policy import default as email_policy
-from email.utils import parsedate_to_datetime
 from functools import cache
 from urllib.parse import urljoin
 from uuid import uuid4
@@ -77,18 +75,6 @@ def _number(value):
         if math.isfinite(res): return res
     except (TypeError, ValueError, OverflowError): pass
 
-def _retry_after(err, now):
-    if err.response is None: return
-    value = err.response.headers.get('retry-after')
-    if not value: return
-    seconds = _number(value)
-    if seconds is not None: return seconds if seconds >= 0 else None
-    try:
-        when = parsedate_to_datetime(value)
-        if when.tzinfo is None: when = when.replace(tzinfo=timezone.utc)
-        return max(0, when.timestamp() - now)
-    except (TypeError, ValueError, OverflowError): return
-
 # %% #052ea42e
 _period_secs = dict(s=1, min=60, h=3600, d=86400)
 
@@ -120,7 +106,7 @@ class _Retries(AttrDict):
 
     def delay(self, err, attempt, now=None):
         now = time.time() if now is None else now
-        delay = _retry_after(err, now)
+        delay = err.retry_after(now)
         if delay is None: delay = max(_retry_delays(err), default=None)
         if delay is None: delay = max(_quota_waits(err, now), default=None)
         if delay is None: delay = min(self.max_backoff, self.base*2**attempt) + random.uniform(0, self.base)
@@ -138,11 +124,12 @@ def action(self:_Retries, err, attempt, can_refresh):
 
 # %% #ceb0c83c
 class GWSTransport(AsyncTransport):
-    def __init__(self, *args, gcls=None, creds=None, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, *, gcls=None, creds=None, **kwargs):
+        super().__init__(retries=0, **kwargs)
         self.gcls = gcls or {}
         self.creds = None if 'Authorization' in httpx2.Headers(self.base_headers) else creds
 
+    def decode(self, resp): return g2obj(super().decode(resp), self.gcls)
     async def _refresh(self): self.creds = await refresh_creds(self.creds)
 
     def _request_headers(self, headers=None, *, files=None):
@@ -164,7 +151,7 @@ class GWSTransport(AsyncTransport):
 @patch
 @delegates(AsyncTransport.request)
 async def request(
-    self:GWSTransport, *args, raw=False,
+    self:GWSTransport, *args,
     n_retries=5, # Maximum attempts, including the initial request
     base=1.0, # Initial exponential backoff and jitter range, in seconds
     max_backoff=64.0, # Maximum exponential component, in seconds
@@ -175,9 +162,7 @@ async def request(
     refreshed = False
     for attempt in range(n_retries):
         can_refresh = await self._authorize(kwargs.get('headers'))
-        try:
-            res = await super(GWSTransport, self).request(*args, raw=raw, **kwargs)
-            return res if raw else g2obj(res, self.gcls)
+        try: return await super(GWSTransport, self).request(*args, **kwargs)
         except (httpx2.HTTPStatusError, httpx2.RequestError) as e:
             action,delay = policy.action(e.api_error(), attempt, can_refresh and not refreshed)
             if action == 'stop': raise
@@ -268,7 +253,7 @@ def _batch_results(self:GWSOpFunc, response, requests):
             err = e.api_error(endpoint=f'{request.method} {request.url.path}')
             err.retryable = _retryable(err)
             results.append(err)
-        else: results.append(g2obj(self.client._decode(inner), self.client.gcls))
+        else: results.append(self.client.decode(inner))
     return results
 
 # %% #275daa1e

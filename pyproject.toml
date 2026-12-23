@@ -14,7 +14,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
 ]
-dependencies = ['fastcore>=2.1.16', 'fastspec>=0.2.12', 'fasttransport>=0.0.2', 'google-auth>=2.30.0',
+dependencies = ['fastcore>=2.3.33', 'fastspec>=0.2.12', 'fasttransport>=0.0.9', 'google-auth>=2.30.0',
                 'google-auth-oauthlib>=1.2.0', 'gclientid>=0.1.8', 'httpx2']
 version = "0.2.18"
 
