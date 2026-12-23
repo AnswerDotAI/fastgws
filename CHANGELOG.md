@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.18
+
+### New Features
+
+- Use APIError.`retry_after`, override GWSTransport.decode with retries=0 ([#29](https://github.com/AnswerDotAI/fastgws/issues/29))
+
+
 ## 0.2.17
 
 ### New Features
@@ -34,7 +41,7 @@
 
 ### New Features
 
-- Add fastgws.billing, quota_project support, cached discovery, and readable GWSObject repr ([#23](https://github.com/AnswerDotAI/fastgws/pull/23)), thanks to [@jph00](https://github.com/jph00)
+- Add fastgws.billing, `quota_project` support, cached discovery, and readable GWSObject repr ([#23](https://github.com/AnswerDotAI/fastgws/pull/23)), thanks to [@jph00](https://github.com/jph00)
 
 
 ## 0.2.12
