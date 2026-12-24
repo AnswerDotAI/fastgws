@@ -229,15 +229,18 @@ async def ensure_export_dataset(self:Billing,
 async def export_tables(self:Billing, project:str=None, dataset:str=None):
     "Check which standard and detailed billing export tables exist in BigQuery."
     proj,ds_id = self._resolve_export(project, dataset)
-    acct = self.account_id.replace('-', '_')
-    std_id,det_id = f'gcp_billing_export_v1_{acct}', f'gcp_billing_export_resource_v1_{acct}'
-    tids = L()
+    tables = L()
     try:
-        async for page in self.bq.tables.list.pages(project_id=proj, dataset_id=ds_id): tids += [t.tableReference.tableId for t in page.get('tables', [])]
+        pages = self.bq.tables.list.pages(project_id=proj, dataset_id=ds_id)
+        async for page in pages: tables += [t.tableReference.tableId for t in page.get('tables', [])]
     except APIError as e:
         if e.status_code != 404: raise
-    fq = lambda tid: f'{proj}.{ds_id}.{tid}' if tid in tids else None
-    return GWSObject(standard=fq(std_id), detailed=fq(det_id), tables=tids, export_url=self.export_url())
+
+    acct = self.account_id.replace('-', '_')
+    def qualified(kind):
+        tid = f'gcp_billing_export_{kind}_{acct}'
+        if tid in tables: return f'{proj}.{ds_id}.{tid}'
+    return GWSObject(standard=qualified('v1'), detailed=qualified('resource_v1'), tables=tables, export_url=self.export_url())
 
 # %% #ab31bff9
 @patch

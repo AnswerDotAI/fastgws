@@ -32,7 +32,7 @@ class WorkspaceAdmin:
     ):
         "Create a Workspace user"
         return await self.directory.users.insert(primary_email=primary_email,
-            name=dict(given_name=given_name, family_name=family_name), password=password,
+            name=dict(givenName=given_name, familyName=family_name), password=password,
             org_unit_path=org_unit_path, change_password_at_next_login=change_password_at_next_login, **kwargs)
 
 # %% #7c43dab8
