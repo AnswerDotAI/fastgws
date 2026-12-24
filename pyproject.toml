@@ -16,7 +16,7 @@ classifiers = [
 ]
 dependencies = ['fastcore>=2.3.33', 'fastspec>=0.2.12', 'fasttransport>=0.0.9', 'google-auth>=2.30.0',
                 'google-auth-oauthlib>=1.2.0', 'gclientid>=0.1.8', 'httpx2']
-version = "0.2.19"
+version = "0.2.20"
 
 [project.urls]
 Repository = "https://github.com/answerdotai/fastgws"
