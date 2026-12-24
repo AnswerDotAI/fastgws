@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.19
+
+### Bug Fixes
+
+- Send user names in the format required by Google Directory ([#30](https://github.com/AnswerDotAI/fastgws/pull/30)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.18
 
 ### New Features
