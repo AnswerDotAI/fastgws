@@ -11,14 +11,16 @@ import fastgws.core as core
 def test_google_batch_wire_format_and_results():
     spec = OpSpec(group='things', name='get', path='v1/things/{id}', verb='GET', route_params=['id'], query_params=['fields'])
     op = GWSOpFunc(spec, GWSTransport(), 'https://api.example/', noop)
-    content,requests = op._batch_content([dict(id='one', fields='id,name'), dict(id='missing')], 'req')
+    requests = [op._batch_call(dict(id='one', fields='id,name')), op._batch_call(dict(id='missing'))]
+    content = op._batch_content(requests, 'req')
     assert b'GET /v1/things/one?fields=id%2Cname HTTP/1.1' in content
 
     post_spec = OpSpec(group='things', name='create', path='things', verb='POST', body_params=['text'])
     post = GWSOpFunc(post_spec, GWSTransport(), 'https://api.example/', noop)
-    content,post_requests = post._batch_content([dict(text='café\r\nnext line')], 'req')
+    post_request = post._batch_call(dict(text='café\r\nnext line'))
+    content = post._batch_content([post_request], 'req')
     msg = email.parser.BytesParser(policy=email.policy.default).parsebytes(b'Content-Type: multipart/mixed; boundary=req\r\n\r\n' + content)
-    assert next(msg.iter_parts()).get_payload(decode=True) == core.request_bytes(post_requests[0])
+    assert next(msg.iter_parts()).get_payload(decode=True) == core.request_bytes(post_request)
 
     lines = [b'--res', b'Content-Type: application/http', b'', b'HTTP/1.1 200 OK', b'Content-Type: application/json', b'', b'{"id":"one"}',
         b'--res', b'Content-Type: application/http', b'', b'HTTP/1.1 403 Forbidden', b'Content-Type: application/json', b'',

@@ -222,8 +222,7 @@ class GWSOpFunc(OpFunc):
         if unsupported: raise TypeError(f'batch calls do not support {", ".join(sorted(unsupported))}')
         return httpx2.Request(self.verb, url, headers=headers, params=query, json=kw.get('body'))
 
-    def _batch_content(self, calls, boundary):
-        requests = [self._batch_call(call) for call in calls]
+    def _batch_content(self, requests, boundary):
         msg = EmailMessage(policy=email_policy.clone(linesep='\r\n'))
         msg.make_mixed(boundary=boundary)
         for i,request in enumerate(requests):
@@ -231,7 +230,7 @@ class GWSOpFunc(OpFunc):
             part.set_content(request_bytes(request), maintype='application', subtype='http', cte='binary')
             part['Content-ID'] = f'<{i}>'
             msg.attach(part)
-        return msg.as_bytes().partition(b'\r\n\r\n')[2],requests
+        return msg.as_bytes().partition(b'\r\n\r\n')[2]
 
 
 # %% #c73cb296
@@ -258,9 +257,9 @@ def _batch_results(self:GWSOpFunc, response, requests):
 
 # %% #275daa1e
 @patch
-async def _batch_once(self:GWSOpFunc, calls, policy):
+async def _batch_once(self:GWSOpFunc, requests, policy):
     boundary = f'fastgws_{uuid4().hex}'
-    content,requests = self._batch_content(calls, boundary)
+    content = self._batch_content(requests, boundary)
     headers = {'Content-Type':f'multipart/mixed; boundary={boundary}'}
     try:
         response = await self.client.request('POST', self.batch_url, headers=headers, content=content, raw=True, **policy)
@@ -270,9 +269,10 @@ async def _batch_once(self:GWSOpFunc, calls, policy):
 # %% #63a9b287
 @patch
 async def _batch_chunk(self:GWSOpFunc, calls, policy):
-    results,pending,refreshed = [None]*len(calls),range(len(calls)),False
+    requests = [self._batch_call(call) for call in calls]
+    results,pending,refreshed = [None]*len(requests),range(len(requests)),False
     for attempt in range(policy.n_retries):
-        values = await self._batch_once([calls[i] for i in pending], policy)
+        values = await self._batch_once([requests[i] for i in pending], policy)
         retry,refresh,waits = [],False,[]
         for i,value in zip(pending, values):
             results[i] = value
