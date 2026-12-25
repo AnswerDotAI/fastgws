@@ -124,7 +124,7 @@ async def query_timeseries(
     if aligner: kw['aggregation_per_series_aligner'] = aligner
     if period: kw['aggregation_alignment_period'] = period
     if reducer: kw['aggregation_cross_series_reducer'] = reducer
-    if group_by: kw['aggregation_group_by_fields'] = [group_by] if isinstance(group_by, str) else list(group_by)
+    if group_by: kw['aggregation_group_by_fields'] = listify(group_by)
     rows = L()
     async for page in mon.projects.time_series.list.pages(**kw): rows += _ts_rows(page.get('timeSeries', []))
     return rows
