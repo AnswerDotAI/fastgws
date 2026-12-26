@@ -307,9 +307,8 @@ async def batch(
     if not self.batch_url: raise ValueError('This Google service does not advertise a batch endpoint')
     if not 1 <= chunk <= 100: raise ValueError('chunk must be between 1 and 100')
     policy = _Retries(n_retries, base, max_backoff, max_wait)
-    calls = list(calls)
     results = []
-    for i in range(0, len(calls), chunk): results.extend(await self._batch_chunk(calls[i:i+chunk], policy))
+    for group in chunked(list(calls), chunk): results.extend(await self._batch_chunk(group, policy))
     if not return_exceptions:
         error = first(x for x in results if isinstance(x, APIError))
         if error: raise error
