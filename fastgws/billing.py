@@ -152,6 +152,8 @@ def _spend_sql(table, *, group_by, month=None, start=None, end=None):
     return sql + ' ORDER BY net_cost DESC', params
 
 # %% #5c675dfc
+def _client(svc): return cached_property(lambda self: GWSApi(svc, creds=self.creds, quota_project=self.quota_project))
+
 class Billing:
     "High-level Google Cloud billing, budget, and BigQuery export client for one billing account."
     def __init__(self,
@@ -166,15 +168,7 @@ class Billing:
         self.creds,self.export_project,self.export_dataset = creds,export_project,export_dataset
         self.quota_project = quota_project or export_project
 
-    def _client(self, svc): return GWSApi(svc, creds=self.creds, quota_project=self.quota_project)
-    @cached_property
-    def billing(self): return self._client('cloudbilling')
-    @cached_property
-    def budgets(self): return self._client('billingbudgets')
-    @cached_property
-    def bq(self): return self._client('bigquery')
-    @cached_property
-    def monitoring(self): return self._client('monitoring')
+    billing,budgets,bq,monitoring = map(_client, ('cloudbilling','billingbudgets','bigquery','monitoring'))
 
     def _resolve_export(self, project=None, dataset=None):
         proj = project or self.export_project or self.quota_project

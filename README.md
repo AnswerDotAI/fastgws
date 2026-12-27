@@ -66,7 +66,6 @@ creds = await oauth_creds(account='me@example.com', scopes=scopes)
 
 <b>Auth complete</b>
 
-
 Responses are converted into lightweight Python objects. Known Google resource kinds get more specific classes such as `FileList`, `Events`, or `Event`; when a service does not provide enough schema information, fastgws falls back to the base [`GWSObject`](https://answerdotai.github.io/fastgws/core.html#gwsobject). Either way, fields are available as attributes as well as dictionary keys.
 
 Use Docs to create a document, apply batch updates, and read the document back. The API accepts the same request dictionaries documented by Google, while fastgws handles auth, transport, and object conversion.
