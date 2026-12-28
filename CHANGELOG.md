@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.20
+
+### Bug Fixes
+
+- Support FastSpec's on-demand operation help and share Google retry classification ([#31](https://github.com/AnswerDotAI/fastgws/pull/31)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.19
 
 ### Bug Fixes
