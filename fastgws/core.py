@@ -68,6 +68,11 @@ def _retryable(err):
     reasons = [o.get('reason') for o in _error_items(err, 'errors') + _error_details(err, 'ErrorInfo')]
     return err.retryable or any(isinstance(r, str) and r.casefold() in _rate_reasons for r in reasons)
 
+def _google_error(exc, endpoint=''):
+    err = exc.api_error(endpoint=endpoint)
+    err.retryable = _retryable(err)
+    return err
+
 # %% #1d1186e6
 def _number(value):
     try:
@@ -118,7 +123,7 @@ class _Retries(AttrDict):
 def action(self:_Retries, err, attempt, can_refresh):
     if attempt == self.n_retries-1: return 'stop',None
     if err.status_code == 401 and can_refresh: return 'refresh',None
-    if not _retryable(err): return 'stop',None
+    if not err.retryable: return 'stop',None
     delay = self.delay(err, attempt)
     return ('stop', None) if delay is None else ('wait', delay)
 
@@ -164,7 +169,7 @@ async def request(
         can_refresh = await self._authorize(kwargs.get('headers'))
         try: return await super(GWSTransport, self).request(*args, **kwargs)
         except (httpx2.HTTPStatusError, httpx2.RequestError) as e:
-            action,delay = policy.action(e.api_error(), attempt, can_refresh and not refreshed)
+            action,delay = policy.action(_google_error(e), attempt, can_refresh and not refreshed)
             if action == 'stop': raise
             if action == 'refresh':
                 refreshed = True
@@ -199,6 +204,11 @@ def response_from_bytes(data, request):
 
 # %% #18bfc7d0
 class GWSOpFunc(OpFunc):
+    def mk_doc(self):
+        doc = super().mk_doc()
+        if self.media_url: return doc
+        return doc + '\n\n`n_retries_` limits attempts, including the first, for ordinary calls and each page. Set 1 to avoid retrying writes.'
+
     def _prep(self, args, kwargs):
         attempts = kwargs.pop('n_retries_', None)
         stream,url,headers,query,route,kw = super()._prep(args, kwargs)
@@ -208,10 +218,7 @@ class GWSOpFunc(OpFunc):
         return stream,url,headers,query,route,kw
 
     def _raise_with_context(self, exc, *, endpoint=''):
-        if isinstance(exc, (httpx2.HTTPStatusError, httpx2.RequestError)):
-            err = exc.api_error(endpoint=endpoint)
-            err.retryable = _retryable(err)
-            raise err from exc
+        if isinstance(exc, (httpx2.HTTPStatusError, httpx2.RequestError)): raise _google_error(exc, endpoint) from exc
         raise exc
 
     def _batch_call(self, call):
@@ -248,10 +255,7 @@ def _batch_results(self:GWSOpFunc, response, requests):
         if part.get_content_type() != 'application/http': raise ValueError('Google batch parts must be application/http')
         inner = response_from_bytes(part.get_payload(decode=True), request)
         try: inner.raise_for_status()
-        except httpx2.HTTPStatusError as e:
-            err = e.api_error(endpoint=f'{request.method} {request.url.path}')
-            err.retryable = _retryable(err)
-            results.append(err)
+        except httpx2.HTTPStatusError as e: results.append(_google_error(e))
         else: results.append(self.client.decode(inner))
     return results
 
@@ -379,9 +383,7 @@ class GWSApi(OpenAPIClient):
         batch_url = urljoin(root.rstrip('/')+'/', batch_path) if root and batch_path else None
         transport = GWSTransport(timeout=timeout, base_headers=hdrs, gcls=self.gcls, creds=creds)
         super().__init__(self.spec, transport=transport, defaults=defaults, op_cls=GWSOpFunc)
-        for op in self.ops:
-            op.batch_url = batch_url
-            if not op.media_url: op.__doc__ += '\n\n`n_retries_` limits attempts, including the first, for ordinary calls and each page. Set 1 to avoid retrying writes.'
+        for op in self.ops: op.batch_url = batch_url
 
     def _get_doc(self, service, version=None):
         doc = _discovery_doc(service, version)
