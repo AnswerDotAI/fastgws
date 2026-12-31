@@ -37,7 +37,7 @@ def test_google_batch_wire_format_and_results():
     response = httpx2.Response(200, headers={'Content-Type':'multipart/mixed; boundary="res"'}, content=body)
     assert op._batch_results(response, requests[:1]) == [payload]
     for ctype,content in [('text/plain', body), ('multipart/mixed; boundary=res', body.removesuffix(b'--res--\r\n')),
-                          ('multipart/mixed; boundary=res', body.replace(b'application/http', b'text/plain'))]:
+        ('multipart/mixed; boundary=res', body.replace(b'application/http', b'text/plain'))]:
         response = httpx2.Response(200, headers={'Content-Type':ctype}, content=content)
         with pytest.raises((ValueError, email.errors.MessageDefect)): op._batch_results(response, requests[:1])
 
@@ -66,10 +66,10 @@ def test_http_message_framing():
     assert core.response_from_bytes(b'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n', head_request).content == b''
 
     for wire in [b'', b'not HTTP\r\n\r\n', b'HTTP/1.1 200 OK\r\nbroken header\r\n\r\n',
-                 b'HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabc',
-                 b'HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\nextra',
-                 b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nz\r\n',
-                 b'HTTP/1.1 101 Switching Protocols\r\n\r\n']:
+        b'HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabc',
+        b'HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\nextra',
+        b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nz\r\n',
+        b'HTTP/1.1 101 Switching Protocols\r\n\r\n']:
         with pytest.raises(h11.RemoteProtocolError): core.response_from_bytes(wire, request)
 
 
@@ -79,7 +79,6 @@ def test_google_rate_limit_error_stays_retryable():
     request = httpx2.Request('GET', 'https://api.example/v1/things/one')
     response = httpx2.Response(403, request=request,
         json={'error':{'message':'slow down', 'errors':[{'reason':'rateLimitExceeded'}]}})
-    with pytest.raises(httpx2.HTTPStatusError) as http_error: response.raise_for_status()
-    with pytest.raises(APIError) as api_error: op._raise_with_context(http_error.value)
+    with pytest.raises(APIError) as api_error, op._raise_with_context(): response.raise_for_status()
     assert api_error.value.retryable
     assert api_error.value.endpoint == 'GET /v1/things/one'
