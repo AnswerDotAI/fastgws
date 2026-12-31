@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.22
+
+### New Features
+
+- Adopt `fastspec` `_PreparedRequest` and shared `op.pages()` pagination ([#33](https://github.com/AnswerDotAI/fastgws/pull/33)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.21
 
 ### New Features
