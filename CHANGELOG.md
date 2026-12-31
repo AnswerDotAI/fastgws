@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.21
+
+### New Features
+
+- Return the resolved project and dataset from Billing.export_tables ([#32](https://github.com/AnswerDotAI/fastgws/pull/32)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.20
 
 ### Bug Fixes
