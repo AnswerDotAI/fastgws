@@ -320,13 +320,13 @@ async def batch(
 
 
 # %% #6e181426
-def _api_headers(creds, token, api_key, headers, quota_project):
+def _api_headers(creds, token=None, api_key=None, headers=None, quota_project=None):
     hdrs = httpx2.Headers(auth_headers(token_=token) if token else {})
     if api_key is None and not (creds or token): api_key = os.getenv('GOOGLE_API_KEY', os.getenv('GWS_API_KEY'))
     if api_key: hdrs['X-Goog-Api-Key'] = api_key
     quota_project = quota_project or getattr(creds, 'quota_project_id', None)
     if quota_project: hdrs['X-Goog-User-Project'] = quota_project
-    hdrs.update(headers)
+    hdrs.update({'Accept-Encoding':'gzip', 'User-Agent':'fastgws (gzip)', **(headers or {})})
     return hdrs
 
 # %% #f0ae3d1f
@@ -376,8 +376,7 @@ class GWSApi(OpenAPIClient):
         self.spec = SpecParser.from_discovery(self.doc)
         self.gcls = gclasses(self.doc)
 
-        hdrs = {'Accept-Encoding':'gzip', 'User-Agent':'fastgws (gzip)', **(headers or {})}
-        hdrs = _api_headers(creds, token, api_key, hdrs, quota_project=quota_project)
+        hdrs = _api_headers(creds, token, api_key, headers, quota_project)
 
         root,batch_path = self.doc.get('rootUrl'),self.doc.get('batchPath')
         batch_url = urljoin(root.rstrip('/')+'/', batch_path) if root and batch_path else None

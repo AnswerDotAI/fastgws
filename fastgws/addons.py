@@ -11,7 +11,7 @@ __all__ = ['WorkspaceAddons']
 
 # %% #900ea461
 from fastcore.utils import *
-from .core import GWSTransport
+from .core import GWSTransport, _api_headers
 
 # %% #5961a6ae
 class WorkspaceAddons:
@@ -25,7 +25,7 @@ class WorkspaceAddons:
         timeout:float=60, # Request timeout in seconds
     ):
         self.project,self.parent = project,f'projects/{project}'
-        headers = {'Accept-Encoding':'gzip', 'User-Agent':'fastgws (gzip)', 'X-Goog-User-Project':project}
+        headers = _api_headers(creds, api_key='', quota_project=project)
         self.transport = GWSTransport(timeout=timeout, base_headers=headers, creds=creds)
 
     def deployment_name(self, deployment_id:str): return f'{self.parent}/deployments/{deployment_id}'
