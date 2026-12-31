@@ -10,6 +10,7 @@ __all__ = ['GWSObject', 'gclasses', 'g2obj', 'GWSTransport', 'request_bytes', 'r
 
 # %% #1a375d85
 from collections.abc import Sized
+from contextlib import contextmanager
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -209,25 +210,27 @@ class GWSOpFunc(OpFunc):
         if self.media_url: return doc
         return doc + '\n\n`n_retries_` limits attempts, including the first, for ordinary calls and each page. Set 1 to avoid retrying writes.'
 
-    def _prep(self, args, kwargs):
+    def _prep(self, args, kwargs, **kw):
+        kwargs = dict(kwargs)
         attempts = kwargs.pop('n_retries_', None)
-        stream,url,headers,query,route,kw = super()._prep(args, kwargs)
-        if attempts is not None:
-            if stream or self.media_url: raise TypeError('n_retries_ requires a non-streaming, non-upload request')
-            kw['n_retries'] = attempts
-        return stream,url,headers,query,route,kw
+        req = super()._prep(args, kwargs, **kw)
+        if attempts not in (None, UNSET):
+            if req.stream or self.media_url: raise TypeError('n_retries_ requires a non-streaming, non-upload request')
+            req.http['n_retries'] = attempts
+        return req
 
-    def _raise_with_context(self, exc, *, endpoint=''):
-        if isinstance(exc, (httpx2.HTTPStatusError, httpx2.RequestError)): raise _google_error(exc, endpoint) from exc
-        raise exc
+    @contextmanager
+    def _raise_with_context(self, endpoint=''):
+        try: yield
+        except (httpx2.HTTPStatusError, httpx2.RequestError) as e: raise _google_error(e, endpoint) from e
 
     def _batch_call(self, call):
         if not isinstance(call, dict): raise TypeError('batch calls must be dictionaries of operation arguments')
-        stream,url,headers,query,route,kw = self._prep((), dict(call))
-        if stream: raise TypeError('batch calls cannot stream')
-        unsupported = set(kw)-{'body'}
+        req = self._prep((), call)
+        if req.stream: raise TypeError('batch calls cannot stream')
+        unsupported = set(req.http) - {'method', 'url', 'headers', 'params', 'json'}
         if unsupported: raise TypeError(f'batch calls do not support {", ".join(sorted(unsupported))}')
-        return httpx2.Request(self.verb, url, headers=headers, params=query, json=kw.get('body'))
+        return httpx2.Request(**req.http)
 
     def _batch_content(self, requests, boundary):
         msg = EmailMessage(policy=email_policy.clone(linesep='\r\n'))
@@ -265,9 +268,8 @@ async def _batch_once(self:GWSOpFunc, requests, policy):
     boundary = f'fastgws_{uuid4().hex}'
     content = self._batch_content(requests, boundary)
     headers = {'Content-Type':f'multipart/mixed; boundary={boundary}'}
-    try:
+    with self._raise_with_context(endpoint=self.batch_url):
         response = await self.client.request('POST', self.batch_url, headers=headers, content=content, raw=True, **policy)
-    except Exception as e: self._raise_with_context(e, endpoint=self.batch_url)
     return self._batch_results(response, requests)
 
 # %% #63a9b287
@@ -320,14 +322,16 @@ async def batch(
 
 
 # %% #6e181426
-def _api_headers(creds, token=None, api_key=None, headers=None, quota_project=None):
+@patch(cls_method=True)
+def for_api(cls:GWSTransport, creds=None, token=None, api_key=None, headers=None, quota_project=None, timeout=60.0):
+    "Build a Google API transport with authentication, quota and gzip headers."
     hdrs = httpx2.Headers(auth_headers(token_=token) if token else {})
     if api_key is None and not (creds or token): api_key = os.getenv('GOOGLE_API_KEY', os.getenv('GWS_API_KEY'))
     if api_key: hdrs['X-Goog-Api-Key'] = api_key
     quota_project = quota_project or getattr(creds, 'quota_project_id', None)
     if quota_project: hdrs['X-Goog-User-Project'] = quota_project
     hdrs.update({'Accept-Encoding':'gzip', 'User-Agent':'fastgws (gzip)', **(headers or {})})
-    return hdrs
+    return cls(timeout=timeout, base_headers=hdrs, creds=creds)
 
 # %% #f0ae3d1f
 @cache
@@ -353,6 +357,10 @@ def _discovery_doc(service, version=None):
     return r.json()
 
 # %% #151ae5d3
+def _next_page(page, headers, params):
+    token = page.get('nextPageToken') if isinstance(page, dict) else None
+    return {'page_token': token} if token else None
+
 class GWSApi(OpenAPIClient):
     "Client for one Google API, built from its discovery document, with resources as attribute groups such as `gmail.users.messages`"
     service = None
@@ -368,20 +376,19 @@ class GWSApi(OpenAPIClient):
         doc=None, # Discovery document to use, instead of fetching it
         quota_project=None, # Google Cloud project ID for billing/quota (`X-Goog-User-Project`)
         defaults=None, # Param values auto-filled on every call
+        *, transport=None, # Reuse a dedicated GWSTransport instead of supplying credentials and timeout
     ):
         service = ifnone(service, self.service)
         if service is None: raise ValueError('`service` is required')
         self.service,self.version = service,version
         self.doc = doc or self._get_doc(service, version)
         self.spec = SpecParser.from_discovery(self.doc)
-        self.gcls = gclasses(self.doc)
-
-        hdrs = _api_headers(creds, token, api_key, headers, quota_project)
+        if transport is None: transport = GWSTransport.for_api(creds, token, api_key, headers, quota_project, timeout)
+        self.gcls = transport.gcls = gclasses(self.doc)
 
         root,batch_path = self.doc.get('rootUrl'),self.doc.get('batchPath')
         batch_url = urljoin(root.rstrip('/')+'/', batch_path) if root and batch_path else None
-        transport = GWSTransport(timeout=timeout, base_headers=hdrs, gcls=self.gcls, creds=creds)
-        super().__init__(self.spec, transport=transport, defaults=defaults, op_cls=GWSOpFunc)
+        super().__init__(self.spec, transport=transport, defaults=defaults, op_cls=GWSOpFunc, next_page=_next_page)
         for op in self.ops: op.batch_url = batch_url
 
     def _get_doc(self, service, version=None):
@@ -395,23 +402,9 @@ class GWSApi(OpenAPIClient):
 async def from_discovery_url(cls:GWSApi, url, service=None, version=None, token=None, creds=None,
     api_key=None, headers=None, quota_project=None, timeout=60.0):
     "Create a client from a discovery document fetched from `url`"
-    hdrs = _api_headers(creds, token, api_key, headers, quota_project)
-    transport = GWSTransport(timeout=timeout, base_headers=hdrs, creds=creds)
+    transport = GWSTransport.for_api(creds, token, api_key, headers, quota_project, timeout)
     doc = (await transport.request('GET', url, raw=True)).json()
     service = service or cls.service or doc.get('name')
     version = version or doc.get('version')
-    return cls(service=service, version=version, token=token, creds=transport.creds or creds,
-        api_key=api_key, headers=headers, timeout=timeout, doc=doc, quota_project=quota_project)
-
-
-# %% #b931d142
-@patch
-async def pages(self:GWSOpFunc, *args, **kwargs):
-    "Yield every page from a Google list operation, passing each `nextPageToken` on as `page_token`. Set `n_retries_` to limit attempts per page, including the initial request."
-    while True:
-        page = await self(*args, **kwargs)
-        yield page
-        token = page.get('nextPageToken')
-        if not token: return
-        kwargs['page_token'] = token
+    return cls(service=service, version=version, doc=doc, transport=transport)
 
