@@ -175,14 +175,14 @@ class Billing:
         if not proj: raise ValueError('`project`, `export_project`, or `quota_project` is required')
         return proj, dataset or self.export_dataset
 
-    def _pick_table(self, tbls, proj, ds_id, detailed=True):
-        table = (tbls.detailed or tbls.standard) if detailed else (tbls.standard or tbls.detailed)
-        if not table: raise RuntimeError(f'No billing export table found in {proj}.{ds_id}. Enable export at {self.export_url()}')
-        return table
-
     def export_url(self):
         "Cloud Console URL where BigQuery Billing Export is toggled on for this billing account."
         return f'https://console.cloud.google.com/billing/{self.account_id}/export'
+
+def _pick_table(tbls, detailed=True):
+    table = (tbls.detailed or tbls.standard) if detailed else (tbls.standard or tbls.detailed)
+    if not table: raise RuntimeError(f'No billing export table found in {tbls.project}.{tbls.dataset}. Enable export at {tbls.export_url}')
+    return table
 
 # %% #b9dd34cc
 @patch
@@ -234,7 +234,8 @@ async def export_tables(self:Billing, project:str=None, dataset:str=None):
     def qualified(kind):
         tid = f'gcp_billing_export_{kind}_{acct}'
         if tid in tables: return f'{proj}.{ds_id}.{tid}'
-    return GWSObject(standard=qualified('v1'), detailed=qualified('resource_v1'), tables=tables, export_url=self.export_url())
+    return GWSObject(project=proj, dataset=ds_id, standard=qualified('v1'), detailed=qualified('resource_v1'),
+        tables=tables, export_url=self.export_url())
 
 # %% #ab31bff9
 @patch
@@ -256,8 +257,7 @@ async def spend(self:Billing,
     dataset:str=None, # BigQuery dataset ID (defaults to `self.export_dataset`)
 ):
     "Query billed spend (gross cost, credits, net cost) from the BigQuery billing export table."
-    proj,ds_id = self._resolve_export(project, dataset)
-    tbls = await self.export_tables(project=proj, dataset=ds_id)
-    table = self._pick_table(tbls, proj, ds_id, detailed=detailed)
+    tbls = await self.export_tables(project, dataset)
+    table = _pick_table(tbls, detailed)
     sql,params = _spend_sql(table, month=month, start=start, end=end, group_by=group_by)
-    return await self.query(sql, project=proj, params=params)
+    return await bq_query(self.bq, tbls.project, sql, params=params)
