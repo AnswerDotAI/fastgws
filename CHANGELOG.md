@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.2.23
+
+### New Features
+
+- Add shared drive membership inspection and batch role updates to `WorkspaceAdmin` ([#34](https://github.com/AnswerDotAI/fastgws/pull/34)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.2.22
 
 ### New Features
