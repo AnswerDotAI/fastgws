@@ -1,6 +1,6 @@
-"""Workspace user and license administration through Google APIs.
+"""Manage Workspace users, licenses and shared drive memberships.
 
-`WorkspaceAdmin` keeps the Admin Directory and Enterprise License Manager clients together. User creation, licensing, suspension, and deletion remain separate operations, so callers choose the lifecycle they need.
+`WorkspaceAdmin` opens the Directory, License Manager and Drive clients on first use. Each operation needs only its service's scopes. Creating a user, assigning licenses and granting drive access are separate operations.
 
 Docs: https://answerdotai.github.io/fastgws/admin.md"""
 
@@ -10,15 +10,20 @@ Docs: https://answerdotai.github.io/fastgws/admin.md"""
 __all__ = ['WorkspaceAdmin']
 
 # %% #b8709a73
+from functools import cached_property
 from fastcore.utils import *
 from .core import GWSApi
 
 # %% #00a7bf29
+def _client(service, version): return cached_property(lambda self: GWSApi(service, version=version, creds=self.creds))
+
 class WorkspaceAdmin:
-    "High-level Workspace user and license administration. `creds` need the `admin.directory.user` and `apps.licensing` scopes."
-    def __init__(self, creds):
-        self.directory = GWSApi('admin', version='directory_v1', creds=creds)
-        self.licensing = GWSApi('licensing', version='v1', creds=creds)
+    "Workspace user, license and shared drive administration with Google OAuth credentials."
+    directory = _client('admin', 'directory_v1')
+    licensing = _client('licensing', 'v1')
+    drive = _client('drive', 'v3')
+
+    def __init__(self, creds): self.creds = creds
 
     async def create_user(
         self,
@@ -79,3 +84,47 @@ async def delete_user(
     "Delete a Workspace user"
     return await self.directory.users.delete(user_key=user_key)
 
+
+# %% #b66658b0
+_drive_args = dict(supports_all_drives=True, use_domain_admin_access=True)
+_perm_fields = 'id,type,emailAddress,role'
+
+@patch
+async def drive_permissions(
+    self:WorkspaceAdmin,
+    drives, # Selected shared drives or their IDs
+    user:str, # User's primary email address
+):
+    "Map each shared drive ID to the user's direct permission, or None if absent."
+    ids = L(drives).map(lambda d: getattr(d, 'id', d)).unique()
+    if not ids: return {}
+    if 'root' in ids: raise ValueError('Select shared drives only, not My Drive')
+    email,perms = user.casefold(),self.drive.permissions
+    fields = f'nextPageToken,permissions({_perm_fields})'
+    async def find(did):
+        async for page in perms.list.pages(file_id=did, fields=fields, page_size=100, **_drive_args):
+            for p in page.get('permissions', []):
+                if p.type=='user' and p.get('emailAddress','').casefold()==email: return p
+    return dict(zip(ids, await parallel_async(find, ids)))
+
+# %% #11358b10
+@patch
+async def set_drive_role(
+    self:WorkspaceAdmin,
+    drives, # Selected shared drives or their IDs
+    user:str, # User's primary email address
+    role:str, # organizer, fileOrganizer, writer, commenter or reader
+):
+    "Set a direct membership role and return changed permissions keyed by shared drive ID."
+    current = await self.drive_permissions(drives, user)
+    create,update = [],[]
+    for did,p in current.items():
+        args = dict(file_id=did, role=role, fields=_perm_fields, **_drive_args)
+        if p is None: create.append(dict(args, type='user', email_address=user, send_notification_email=False))
+        elif p.role != role: update.append(dict(args, permission_id=p.id))
+    changed = {}
+    for op,calls in ((self.drive.permissions.create,create), (self.drive.permissions.update,update)):
+        if calls:
+            rows = await op.batch(calls, n_retries=1)
+            changed.update((c['file_id'],p) for c,p in zip(calls,rows))
+    return changed

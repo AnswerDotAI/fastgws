@@ -9,6 +9,6 @@ notation: /why
 ## Direct-use carve-outs
 
 - `fastgws.billing` (`doc(fastgws.billing)`): Cloud Billing, BigQuery, and Monitoring client (`Billing`, `bq_query`, `query_timeseries`); confirm before `Billing.ensure_export_dataset` or mutating SQL in `bq_query`/`Billing.query`
-- `fastgws.admin` (`doc(fastgws.admin)`): Workspace user and license administration (`WorkspaceAdmin`); every method mutates accounts or licenses (`create_user`, `suspend_user`, `delete_user`, `assign_license`, `remove_license`); check the domain's existing product and SKU before assigning a license, state the effect, and get explicit user confirmation before every call
+- `fastgws.admin` (`doc(fastgws.admin)`): `WorkspaceAdmin.drive_permissions(drives, user)` reads direct shared drive grants, not group access. Before `set_drive_role`, confirm the selected drives, user and role explicitly (can downgrade existing grants). Before every user or license change (`create_user`, `suspend_user`, `delete_user`, `assign_license`, `remove_license`), state the effect and get explicit confirmation. Check the domain's product and SKU before assigning a license.
 - `fastgws.addons` (`doc(fastgws.addons)`): Workspace Add-ons developer deployment and test-installation client (`WorkspaceAddons`); confirm before mutating deployments or test installations (`deploy`, `install`, `ensure_installed`, `reinstall`, `uninstall`)
 """
